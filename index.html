@@ -3,148 +3,162 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- This page may only talk to itself, plus three tiny "is there internet?" check URLs.
-     Files go device-to-device over WebRTC with NO STUN/TURN servers, so they never leave the local Wi-Fi. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://www.gstatic.com https://connectivitycheck.gstatic.com https://cp.cloudflare.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- Allowed network use: this site itself, public-IP lookup (to find devices on the same network),
+     and secure websockets to public Nostr relays (only to introduce devices to each other).
+     File data itself goes directly device-to-device over WebRTC. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.ipify.org https://api64.ipify.org https://www.cloudflare.com wss:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#050816">
-<title>NGdrop – offline hotspot file transfer</title>
+<meta name="theme-color" content="#7dd3fc">
+<title>NGdrop – share files with nearby devices</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="bgfx" aria-hidden="true"></canvas>
-<div class="flash" id="flash" aria-hidden="true"></div>
+<div class="sky" aria-hidden="true"><span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span><span class="cloud c4"></span></div>
 
-<header>
-  <div class="brand">
-    <div class="orb" aria-hidden="true"><span></span><span></span><span></span></div>
-    <div>
-      <h1 class="glitch" data-text="NGdrop">NGdrop</h1>
-      <p class="sub">Peer-to-peer file transfer over your hotspot · no server · no cloud · works offline</p>
-    </div>
+<header class="bar">
+  <div class="logo">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path class="lg1" d="M3 15 29 4l-6 24-7-8-5 6v-8z"/><path class="lg2" d="M16 20 29 4 11 18"/></svg>
+    <span>NGdrop</span>
   </div>
+  <button class="chip" id="netChip" title="Network status"><i class="dot"></i><span id="netText">Checking…</span></button>
+  <button class="iconbtn" id="btnSettings" aria-label="Settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
 </header>
 
 <main>
-  <!-- Live link visualizer -->
-  <section class="card stage-card" id="stageCard">
-    <canvas id="stage" aria-label="Animated view of the connection between this device and the other device"></canvas>
+  <!-- Radar: me in the middle, nearby devices around -->
+  <section class="radar" id="radar">
+    <canvas id="fxCanvas" aria-hidden="true"></canvas>
+    <div class="ripples" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="me" id="meBubble">
+      <span class="ava" id="meAva"></span>
+      <span class="pname" id="meName"></span>
+    </div>
+    <div id="peerLayer"></div>
+    <p class="radar-note" id="radarNote">Looking for nearby devices…</p>
   </section>
 
-  <!-- 1. Network safety -->
-  <section class="card" id="safety">
-    <h2><span class="num">01</span> Network shield</h2>
-    <div class="row">
-      <span class="lbl">This device</span>
-      <span class="pill" id="netSelf">checking…</span>
-      <button class="small ghost" id="btnCheck">Re-scan</button>
-    </div>
-    <div class="row hidden" id="peerNetRow">
-      <span class="lbl">Other device</span>
-      <span class="pill" id="netPeer">–</span>
-    </div>
-    <p class="hint" id="netHint"></p>
-    <label class="switch">
-      <input type="checkbox" id="gate" checked>
-      <span class="track" aria-hidden="true"><span class="knob"></span></span>
-      <span>Only accept files while this connection has <b>no internet</b> <em>(recommended)</em></span>
-    </label>
-    <details>
-      <summary>How to cut the internet off</summary>
-      <ol>
-        <li><b>Receiver (you):</b> turn <b>off mobile data</b> first, then connect to the hotspot Wi-Fi. If the phone says <i>"Wi-Fi has no internet — stay connected?"</i>, choose <b>Yes / Keep</b>. Now the scan above tests the hotspot alone.</li>
-        <li><b>Hotspot owner:</b> turn <b>off mobile data</b> but keep the hotspot on. Android hotspots keep working without data. (iPhone Personal Hotspot usually switches off without cellular data — use an Android phone or laptop as the hotspot for a no-internet link.)</li>
-        <li>Once connected, tap <b>"Ask them to go offline"</b> — their screen shows the request.</li>
-        <li>After the transfer, <b>disconnect and forget</b> the hotspot Wi-Fi.</li>
-      </ol>
-      <p class="hint">A web page can't switch off another phone's data — only its owner can. This page tells you whether the link has internet, refuses files while it does, and never sends anything off the local Wi-Fi itself.</p>
-    </details>
-  </section>
-
-  <!-- 2. Connect -->
-  <section class="card" id="connect">
-    <h2><span class="num">02</span> Handshake</h2>
-    <div class="tiles" id="roleButtons">
-      <button class="tile" id="btnStart">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="4"/><path d="M15 33a13 13 0 0 1 0-18M33 15a13 13 0 0 1 0 18M9 39a21 21 0 0 1 0-30M39 9a21 21 0 0 1 0 30"/></svg>
-        <span class="t1">Start</span><span class="t2">show my code</span>
+  <!-- HOME -->
+  <section class="panel" id="pHome">
+    <div class="big2">
+      <button class="bigbtn send" id="btnSend">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <span>Send</span>
       </button>
-      <button class="tile alt" id="btnJoin">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 16V6h10M32 6h10v10M42 32v10H32M16 42H6V32M6 24h36"/></svg>
-        <span class="t1">Join</span><span class="t2">scan their code</span>
+      <button class="bigbtn recv" id="btnReceive">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+        <span>Receive</span>
       </button>
     </div>
-    <p class="status" id="status">Both devices on the same Wi-Fi / hotspot? One taps <b>Start</b>, the other taps <b>Join</b>.</p>
-
-    <div id="qrBox" class="hidden">
-      <div class="holo" id="qrHolo">
-        <canvas id="qr"></canvas>
-        <span class="laser" aria-hidden="true"></span>
-        <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i>
-      </div>
-      <p class="hint center" id="qrHint"></p>
+    <div class="tipcard">
+      <b>Open this same page on the other device</b>
+      <span class="muted">Both devices on the same Wi-Fi or hotspot — they'll appear above automatically.</span>
+      <div class="linkrow"><code id="pageLink"></code><button class="small soft" id="btnShareLink">Share link</button></div>
     </div>
-
-    <div id="scanBox" class="hidden">
-      <div class="holo scan">
-        <video id="video" playsinline muted></video>
-        <span class="laser" aria-hidden="true"></span>
-        <span class="gridfx" aria-hidden="true"></span>
-        <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i>
-      </div>
-      <canvas id="scanCanvas" class="hidden"></canvas>
-      <p class="hint center">Point the camera at the other screen's QR code.</p>
-      <div class="center"><button class="small ghost" id="btnStopScan">Stop camera</button></div>
-    </div>
-
-    <div id="scanNext" class="hidden center">
-      <button id="btnScanReply" class="glow">Scan their reply code</button>
-    </div>
-
-    <details id="textFallback" class="hidden">
-      <summary>No camera? Use the text code instead</summary>
-      <label for="myCode">My code (send it any way you can):</label>
-      <textarea id="myCode" readonly rows="3"></textarea>
-      <button class="small ghost" id="btnCopy">Copy</button>
-      <label for="theirCode">Paste their code:</label>
-      <textarea id="theirCode" rows="3"></textarea>
-      <button class="small" id="btnUseCode">Use this code</button>
-    </details>
   </section>
 
-  <!-- 3. Transfer -->
-  <section class="card hidden" id="transfer">
-    <h2><span class="num">03</span> Data stream</h2>
+  <!-- SEND step 1: pick -->
+  <section class="panel hidden" id="pPick">
+    <div class="phead"><button class="back" data-go="pHome" aria-label="Back">‹</button><div><small>Step 1 of 2</small><h2>Select files</h2></div></div>
     <label class="drop" id="dropZone">
-      <input type="file" id="fileInput" multiple>
-      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 32V8M14 18l10-10 10 10M8 32v8h32v-8"/></svg>
-      <span class="t1">Choose files to send</span>
-      <span class="t2">or drag & drop them here</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg>
+      <b>Drop files or folders here</b>
+      <span class="muted">or choose below</span>
     </label>
-    <div class="row">
-      <button class="small ghost" id="btnAskOffline">Ask them to go offline</button>
-      <button class="small danger" id="btnDisconnect">Disconnect</button>
+    <div class="pickbtns">
+      <label class="softbtn"><input type="file" id="inFiles" multiple>📄 Files</label>
+      <label class="softbtn"><input type="file" id="inFolder" webkitdirectory multiple>📁 Folder</label>
     </div>
-    <div id="peerRequest" class="banner hidden"></div>
-    <h3>Outgoing</h3>
-    <ul id="outList" class="files"><li class="empty">Nothing sent yet.</li></ul>
-    <h3>Incoming</h3>
-    <p class="hint">Received files are never opened here. Save them, then <b>scan with your antivirus</b> before opening.</p>
-    <ul id="inList" class="files"><li class="empty">Nothing received yet.</li></ul>
+    <ul class="picklist" id="pickList"></ul>
+    <div class="footbar">
+      <span id="pickSummary">Nothing selected</span>
+      <button id="btnNext" disabled>Next ›</button>
+    </div>
+  </section>
+
+  <!-- SEND step 2: devices -->
+  <section class="panel hidden" id="pDevices">
+    <div class="phead"><button class="back" data-go="pPick" aria-label="Back">‹</button><div><small>Step 2 of 2</small><h2>Choose devices</h2></div></div>
+    <p class="muted">Tap one or more devices (above or in the list).</p>
+    <ul class="devlist" id="devList"></ul>
+    <p class="muted hidden" id="noDevHelp">No devices yet. Open <b>this page</b> on the other device, on the same Wi-Fi/hotspot. Still nothing? Set the same <b>room code</b> on both in ⚙ Settings.</p>
+    <div class="footbar">
+      <button class="small soft" id="btnSelAll">Select all</button>
+      <button id="btnDoSend" disabled>Send</button>
+    </div>
+  </section>
+
+  <!-- SENDING -->
+  <section class="panel hidden" id="pSending">
+    <div class="phead"><div><small>Sending</small><h2 id="sendTitle">Sending files…</h2></div></div>
+    <ul class="xferlist" id="sendRows"></ul>
+    <div class="footbar">
+      <button class="small soft" data-go="pHome">Home</button>
+      <button id="btnSendMore">Send more</button>
+    </div>
+  </section>
+
+  <!-- RECEIVE -->
+  <section class="panel hidden" id="pReceive">
+    <div class="phead"><button class="back" data-go="pHome" aria-label="Back">‹</button><div><small>Receive</small><h2>Ready to receive</h2></div></div>
+    <p class="muted">Others nearby see you as <b id="recvName"></b>. Keep this page open — you'll be asked before anything is received.</p>
+  </section>
+
+  <!-- INBOX (received files) -->
+  <section class="panel hidden" id="inboxWrap">
+    <h3>Received files</h3>
+    <p class="muted small">Files are never opened here. Save them, then scan with your antivirus before opening.</p>
+    <ul class="inbox" id="inbox"></ul>
   </section>
 </main>
 
-<footer>
-  <span id="offlineReady">Saving page for offline use…</span>
-  <button class="small ghost hidden" id="btnInstall">Install app</button>
-  <a href="https://github.com/naveen350ganji-cloud/ngdrop" rel="noreferrer">Source on GitHub</a>
+<footer class="foot">
+  <span id="offlineReady"></span>
+  <button class="small soft hidden" id="btnInstall">Install app</button>
+  <a href="https://github.com/naveen350ganji-cloud/ngdrop" rel="noreferrer">Open source</a>
 </footer>
 
-<script src="vendor/qrcode.js"></script>
-<script src="vendor/jsQR.js"></script>
+<!-- Incoming request -->
+<div class="modal hidden" id="offerModal" role="dialog" aria-modal="true" aria-labelledby="offerTitle">
+  <div class="sheet">
+    <div class="offerhead">
+      <span class="ava big" id="offerAva"></span>
+      <div><h2 id="offerTitle"></h2><p class="muted" id="offerSub"></p></div>
+    </div>
+    <ul class="offerfiles" id="offerFiles"></ul>
+    <p class="alert hidden" id="offerAlert"></p>
+    <div class="row2">
+      <button class="soft" id="btnDecline">Decline</button>
+      <button id="btnAccept">Accept</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="modal hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <h2 id="setTitle">Settings</h2>
+    <label for="setName">Your device name</label>
+    <input id="setName" maxlength="32" autocomplete="off">
+    <label for="setRoom">Room code <span class="muted">(optional)</span></label>
+    <input id="setRoom" maxlength="24" placeholder="e.g. naveen" autocomplete="off">
+    <p class="muted small">Normally devices on the same network find each other automatically. If they don't, type the same room code on both.</p>
+    <label class="switch"><input type="checkbox" id="setGate"><span class="track"><span class="knob"></span></span><span>Only accept files when the network has <b>no internet</b></span></label>
+    <p class="muted small">How it works: devices use a few seconds of internet to find each other. Files then go directly between the devices over your Wi-Fi/hotspot, never through the internet. After they appear, the hotspot owner can turn off mobile data — transfers keep working.</p>
+    <div class="row2">
+      <button class="soft" id="btnSetCancel">Cancel</button>
+      <button id="btnSetSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script src="vendor/trystero.js"></script>
 <script src="fx.js"></script>
 <script src="app.js"></script>
 </body>

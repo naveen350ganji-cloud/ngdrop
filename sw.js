@@ -1,8 +1,8 @@
 // NGdrop service worker: stores the whole app on the device so it opens with no internet.
-const CACHE = 'ngdrop-v2';
+const CACHE = 'ngdrop-v3';
 const FILES = [
   './', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
-  'fx.js', 'vendor/qrcode.js', 'vendor/jsQR.js', 'icons/icon-192.png', 'icons/icon-512.png',
+  'fx.js', 'vendor/trystero.js', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (e) => {
 });
 
 // Same-origin files: serve from the cache first (works offline), refresh it in the background when online.
-// Other origins (the internet-check URLs) are never touched, so the check stays honest.
+// Other origins (IP lookup, relays) are never touched.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;

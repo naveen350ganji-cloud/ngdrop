@@ -1,70 +1,51 @@
-# NGdrop — offline hotspot file transfer
+# NGdrop — ShareIt-style file sharing in your browser
 
-Send files between two phones, or a phone and a laptop, over a **Wi-Fi hotspot**, using only a web page.
-No app to install, no server, no cloud, no internet needed. Once the page has loaded it runs **fully offline**.
+Send files and folders between phones and laptops on the **same Wi-Fi or hotspot**, from a web page.
+No app to install, no sign-up, and files never go through a server.
 
-**Live page:** https://naveen350ganji-cloud.github.io/ngdrop/
+**Open it:** https://naveen350ganji-cloud.github.io/ngdrop/
 
-![NGdrop: QR materializing, packets streaming, transfer verified](docs/preview.png)
+![NGdrop screens: sending to two devices, received files](docs/preview.png)
 
-## What you see
+## How to use
 
-- **Live link visualizer.** Your device and the peer are joined by a glowing energy beam. Every chunk of the file flies across as a neon data packet, cyan when sending and magenta when receiving, carrying hex bytes and leaving a light trail. A progress ring and the live MB/s show on the receiving side, and when the SHA-256 check passes a particle burst shows **VERIFIED ✓**.
-- **Network shield:** a green *AIR-GAPPED* ring when the link has no internet. When it does, a flashing red *INTERNET ON* alarm appears, and blocked files trigger a red flash and screen shake.
-- **The QR code builds itself** in neon pixels under a scanning laser. The camera viewfinder has holographic corner brackets and a sweeping laser line.
-- A synthwave grid and drifting node-network background, glitch logo, animated neon card borders and CRT scanlines.
-- Once connected, the visualizer pins to the top of the screen, so the receiver sees the data arrive while tapping **Accept**.
-- Respects the system "reduce motion" setting.
+1. Open the link on **both** devices, connected to the same Wi-Fi or one device's hotspot.
+2. Each device shows up on the other's radar automatically, with a friendly name like "Sky Falcon".
+3. Tap **Send**, choose **Files** or a **Folder** (or drag and drop on a PC), then tap **Next**.
+4. Tap one or more devices, then **Send**. You can send to several devices at the same time.
+5. The other device sees *"Sky Falcon wants to send you 5 files"* and taps **Accept**.
+6. Little file cards fly across the radar. When the transfer is done, tap **Save** or **Save all (.zip)**. The ZIP keeps the folder structure.
 
-## How it works
+Works on Android (Chrome), Windows (Chrome/Edge), iPhone/iPad (Safari) and Mac.
 
-1. **Open the page once while online** on both devices. A service worker saves it to the device.
-   Bookmark it or tap **Install app**. After that it opens even with no internet.
-2. **Device A** turns on its hotspot. **Device B** turns off its mobile data and joins that Wi-Fi.
-3. Both open NGdrop. A taps **Start** and a QR code appears.
-4. B scans the QR, either with the **phone's own camera app** (it is a link that opens NGdrop with the code) or with **Join** inside NGdrop. B now shows a reply QR.
-5. A taps **Scan their reply code** and the devices connect directly.
-6. Either side picks files. The receiver sees the name, size and safety warnings, then taps **Accept**. Each file is checked with SHA-256.
+## How it works (and what uses the internet)
 
-Scanning a QR code replaces the "signaling server" that WebRTC normally needs. The connection uses **no STUN/TURN servers**,
-so data can only travel over the local Wi-Fi, encrypted by WebRTC (DTLS).
-If a device has no camera, every code is also available as copy/paste text.
+A web page can't scan the Wi-Fi for other devices; ShareIt could only do that because it was an installed app. So NGdrop does this:
 
-## Safety features
+- **Finding devices:** devices on the same network share one public IP address. Each device turns that IP into a hashed private room name. Devices in the same room are introduced to each other through public [Nostr](https://nostr.com) relays, using [Trystero](https://github.com/dmotz/trystero) (MIT). Only the WebRTC connection details pass through the relays, encrypted with the room key. This needs **a few seconds of internet**.
+- **Sending files:** a direct, encrypted WebRTC connection between the two devices. On a hotspot or home Wi-Fi the data travels over the **local network only**, never through the internet or any server.
+- Once the devices can see each other, the hotspot owner can turn mobile data off and transfers keep working.
+- **Room code (Settings):** if two devices don't see each other (for example on some office or mobile networks), type the same word on both.
 
-| Concern | What NGdrop does |
-|---|---|
-| Does this hotspot have internet? | Checks on load and on demand with tiny "generate_204" probes (Google, Cloudflare). Turn **your own mobile data off first**, so the result reflects the hotspot. Both devices show their status to each other. |
-| Stopping internet on the link | A web page cannot switch off another phone's data. Instead the receiver gets: **(1)** a switch, on by default, that refuses files while the link has internet; **(2)** an **"Ask them to turn off internet"** button that shows the request on the other screen; **(3)** step-by-step instructions (Android hotspots work with mobile data off). |
-| The page itself phoning home | A strict Content-Security-Policy allows the page to contact only itself and the three check URLs. No analytics, no CDNs: all libraries are bundled. |
-| Malicious files | Files are never opened or previewed. They are downloaded as `application/octet-stream`. Warnings appear for APK/EXE/script/HTML/SVG files, double extensions (`photo.jpg.apk`), hidden right-to-left characters in names, and archives. Each file must be accepted manually. **Scan files with your antivirus before opening.** |
-| Corruption / tampering | SHA-256 of each file (up to 512 MB) is compared after transfer. A mismatched file is discarded. |
+## Safety
 
-## Limits
-
-- Received files are held in memory until saved, so very large files (multiple GB) may not fit on a phone.
-- An iPhone Personal Hotspot usually needs cellular data on. For a no-internet link, use an Android phone or a laptop as the hotspot.
-- Some public or office Wi-Fi networks block device-to-device traffic ("client isolation"). A phone hotspot normally does not.
-- Needs a modern browser: Chrome/Edge 103+, Safari 16.4+, Firefox 113+.
+- Nothing is received until you tap **Accept**, and you see every file name and size first.
+- Warnings appear for app/program files (`.apk`, `.exe`, scripts…), double extensions like `invoice.pdf.apk`, and names with hidden characters.
+- Received files are never opened or previewed, only downloaded. Scan them with your antivirus.
+- Each file is checked with SHA-256 after transfer, and a corrupted or altered file is discarded.
+- An optional setting, *only accept files when the network has no internet*, refuses transfers while the hotspot is online.
+- The page's Content-Security-Policy allows it to contact only itself, the IP-lookup services and the relays.
 
 ## Files
 
 ```
-index.html             UI + Content-Security-Policy
-app.js                 WebRTC, QR signaling, internet check, transfer, file safety
-fx.js                  animations: background grid, link visualizer, packets, QR materialize
-style.css
-sw.js                  offline cache (service worker)
-manifest.webmanifest   installable app
-vendor/qrcode.js       QR generator - Kazuhiko Arase, MIT
-vendor/jsQR.js         QR scanner - cozmo/jsQR, Apache-2.0 (BarcodeDetector is used when the browser has it)
+index.html             screens
+style.css              sky theme + animations
+app.js                 discovery, send/receive protocol, checksum, ZIP
+fx.js                  flying-file and confetti animations
+sw.js                  offline cache (opens without internet after first visit)
+vendor/trystero.js     Trystero (MIT), bundled
 ```
-
-## Credits / prior work
-
-The QR-as-signaling idea comes from Chris Ball's *serverless-webrtc* and its QR fork *serverless-webrtc-qrcode*.
-Similar projects that need a signaling server: PairDrop, Snapdrop, HotDrop, LocalDrop.
-NGdrop adds fully offline use, the internet check and gate, and the receiver-side file safety checks.
 
 ## License
 
